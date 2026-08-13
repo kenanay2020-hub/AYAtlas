@@ -14,7 +14,7 @@ describe('Constitutional Query & Explanation Engine Test', () => {
 
   it('evaluates validator PASS query with Validator PASS != Accepted Evidence invariant', () => {
     const answer = engine.askConstitutionalQuery('Validator PASS neden accepted evidence değildir?');
-    expect(answer.status).toBe('SUPPORTED');
+    expect(answer.status).toBe('DEMO_SUPPORTED');
     expect(answer.appliedInvariants.some((inv) => inv.includes('Validator Output PASS != Accepted Evidence'))).toBe(true);
     expect(answer.directSources.length).toBeGreaterThan(0);
   });

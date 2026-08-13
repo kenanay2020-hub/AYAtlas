@@ -1,7 +1,7 @@
 # AYAtlas — Architecture Intelligence Platform for AykenOS
 
 [![AYAtlas CI](https://github.com/kenanay2020-hub/AYAtlas/actions/workflows/ci.yml/badge.svg)](https://github.com/kenanay2020-hub/AYAtlas/actions/workflows/ci.yml)
-[![Pages Deployment](https://github.com/kenanay2020-hub/AYAtlas/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/kenanay2020-hub/AYAtlas/actions/workflows/deploy-pages.yml)
+[![Pages Deployment](https://github.com/kenanay2020-hub/AYAtlas/actions/workflows/ci.yml/badge.svg)](https://github.com/kenanay2020-hub/AYAtlas/actions/workflows/ci.yml)
 [![License: Read-Only Isolated](https://img.shields.io/badge/License-Read--Only_Isolated-cyan.svg)](docs/READ_ONLY_CONTRACT.md)
 
 **AYAtlas** is an isolated, read-only **Architecture Intelligence Platform** designed specifically for **AykenOS** (`kenanay/AykenOS`). It transforms raw Git repository commits, code files, phase roadmaps, and evidence claims into a Living Governance Knowledge Graph, automated contradiction detector, and continuous CI enforcer.
@@ -40,6 +40,8 @@ AYAtlas/
 │   ├── change-intelligence/   # Semantic Diff & Architectural Impact Engine
 │   ├── query-engine/          # Audit-Traceable Natural Language Constitutional Answer Engine
 │   ├── drift-engine/          # Contradiction & Architectural Drift Inspector
+│   ├── architecture-evolution/# Ordered snapshot history & semantic evolution events
+│   ├── health-engine/         # Versioned weighted health model with constitutional hard caps
 │   └── ci-verifier/           # 5-Gate Constitutional Audit CLI (`npx ayatlas-verify`)
 ├── apps/
 │   └── web/                   # React 18 + Vite + Tailwind CSS Dark Glassmorphism Web App
@@ -79,23 +81,26 @@ npm run dev
 
 ```bash
 npm test
-# Executes Vitest across all workspace packages (17 unit tests)
+# Executes the Vitest suite across all workspace packages
+
+npm run test:e2e
+# Executes the Chromium end-to-end dashboard flows with Playwright
 ```
 
 ### Running the 5-Gate Constitutional CI Enforcer
 
 ```bash
-npx ayatlas-verify --sha d8018a2c3b4a5e6f7a8b9c0d1e2f3a4b5c6d7e8f
+npm run verify -- --source fixture --sha d8018a2c3b4a5e6f7a8b9c0d1e2f3a4b5c6d7e8f
 ```
 
 ---
 
 ## 🔍 Key Platform Visual Explorers
 
-The AYAtlas Web Console (`apps/web`) provides 11 specialized architectural views:
+The AYAtlas Web Console (`apps/web`) provides 18 specialized architectural views. All screens display whether their source is deterministic demo data or a live GitHub snapshot.
 
 1. **Atlas Overview**: Substrate metrics,locked SHA, active phase, and high-level component status.
-2. **Architecture Health & Trust Dashboard**: Single-pane evaluation of substrate integrity, contract freeze, and overall Trust Score (98/100).
+2. **Architecture Health & Trust Dashboard**: Snapshot-derived evaluation of substrate integrity, provenance, ABI observations, and drift findings.
 3. **Architecture Evolution Timeline**: Historical trace of invariant additions, capability deprecations, and ABI freezes from Phase-0 to Phase-24.
 4. **Governance Knowledge Graph**: Interactive visual node-edge explorer connecting Substrate $\rightarrow$ ABI $\rightarrow$ Authority $\rightarrow$ Evidence.
 5. **Constitutional Query Console**: Natural language architectural search yielding audit-traceable `ConstitutionalAnswer` packages.
@@ -113,7 +118,13 @@ The AYAtlas Web Console (`apps/web`) provides 11 specialized architectural views
 AYAtlas integrates seamlessly with GitHub Actions:
 
 - **`ci.yml`**: Automatically runs `npm ci`, `npm run build:all`, `npm test`, and `npx ayatlas-verify` on every commit/PR.
-- **`deploy-pages.yml`**: Automatically builds and deploys the static web bundle (`apps/web/dist`) to GitHub Pages upon push to `main`.
+- **`ci.yml` deploy job**: Automatically builds and deploys the static web bundle (`apps/web/dist`) to GitHub Pages after verification on pushes to `main`.
+
+### Source modes
+
+- **Fixture** is deterministic demo data and is always labelled as such.
+- **GitHub** reads the public AykenOS repository through GET-only API calls with timeouts, retries, rate-limit diagnostics, and truncated-tree reporting.
+- **Local** is intentionally Node/CLI-only because a static browser application cannot safely access arbitrary filesystem paths. Use `npm run verify -- --source local --path /path/to/AykenOS`.
 
 ---
 

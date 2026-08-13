@@ -41,23 +41,32 @@ export class RepositoryIngestor {
     const treeRes = await this.source.getTree(resolvedCommitSha);
     const rawTree = treeRes.entries;
 
-    // 3. Filter files & compute SHA-256 contentDigest separate from Git blob sourceObjectId
-    const filteredFiles: SnapshotFile[] = rawTree
-      .filter((entry) => entry.type === 'file' && !this.ignorePolicy.shouldIgnore(entry.path))
-      .map((entry) => {
-        // Calculate SHA-256 for contentDigest; store git object SHA as sourceObjectId
-        const contentDigest = entry.sha && /^[0-9a-f]{64}$/i.test(entry.sha)
-          ? entry.sha
-          : sha256Pure(`file:${entry.path}:${entry.size || 0}:${entry.sha}`);
-        
-        return {
-          path: entry.path,
-          contentDigest,
-          sourceObjectId: entry.sha,
-          size: entry.size || 0,
-        };
-      })
-      .sort((a, b) => a.path.localeCompare(b.path));
+    // 3. Compute the SHA-256 over actual bytes. Git blob IDs are retained only
+    // as sourceObjectId because they are SHA-1/SHA-256 Git object identities,
+    // not portable content digests.
+    const candidates = rawTree.filter((entry) => entry.type === 'file' && !this.ignorePolicy.shouldIgnore(entry.path));
+    const filteredFiles: SnapshotFile[] = [];
+    const concurrency = 12;
+    let unreadableCount = 0;
+    for (let offset = 0; offset < candidates.length; offset += concurrency) {
+      const batch = candidates.slice(offset, offset + concurrency);
+      const files = await Promise.all(batch.map(async (entry): Promise<SnapshotFile | null> => {
+        try {
+          const fetched = await this.source.getFile(entry.path, resolvedCommitSha);
+          return {
+            path: entry.path,
+            contentDigest: sha256Pure(fetched.content),
+            sourceObjectId: entry.sha,
+            size: entry.size ?? new TextEncoder().encode(fetched.content).byteLength,
+          };
+        } catch (_error) {
+          unreadableCount += 1;
+          return null;
+        }
+      }));
+      filteredFiles.push(...files.filter((file): file is SnapshotFile => file !== null));
+    }
+    filteredFiles.sort((a, b) => a.path.localeCompare(b.path));
 
     const manifestPayload = {
       repository: 'kenanay/AykenOS',
@@ -75,6 +84,8 @@ export class RepositoryIngestor {
       verificationState = 'TRUNCATED';
     } else if (sourceMode === 'local' && resolvedCommitSha.startsWith('local_unversioned')) {
       verificationState = 'UNVERSIONED_LOCAL';
+    } else if (unreadableCount > 0) {
+      verificationState = 'PARTIAL';
     }
 
     return {

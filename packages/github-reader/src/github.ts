@@ -27,6 +27,14 @@ export interface ResolvedRepositoryRef {
   refType: 'branch' | 'tag' | 'commit' | 'unversioned';
   isTruncated?: boolean;
 }
+export interface RepositoryCommitSummary {
+  sha: string;
+  committedAt: string;
+  message: string;
+}
+export interface CommitHistorySource extends ReadOnlyRepositorySource {
+  getCommitHistory(limit?: number): Promise<RepositoryCommitSummary[]>;
+}
 
 /**
  * STRICTLY READ-ONLY Repository Source Interface.
@@ -85,18 +93,50 @@ export class GitHubReadOnlyRepositorySource implements ReadOnlyRepositorySource 
     return headers;
   }
 
+  private async requestJson(url: string): Promise<any> {
+    let lastError: Error | undefined;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15_000);
+      try {
+        const res = await fetch(url, { headers: this.getHeaders(), signal: controller.signal, method: 'GET' });
+        if (res.ok) return await res.json();
+        const remaining = res.headers.get('x-ratelimit-remaining');
+        const reset = res.headers.get('x-ratelimit-reset');
+        if (res.status === 403 && remaining === '0') {
+          throw new Error(`GitHub API rate limit exhausted${reset ? `; resets at ${new Date(Number(reset) * 1000).toISOString()}` : ''}.`);
+        }
+        if (res.status < 500 || attempt === 2) throw new Error(`GitHub API error: ${res.status} ${res.statusText}`);
+        lastError = new Error(`GitHub API transient error: ${res.status}`);
+      } catch (error) {
+        lastError = error instanceof Error ? error : new Error(String(error));
+        if (lastError.name === 'AbortError') lastError = new Error('GitHub API request timed out after 15 seconds.');
+        if (attempt === 2 || /rate limit|4\d\d/.test(lastError.message)) throw lastError;
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    throw lastError || new Error('GitHub API request failed.');
+  }
+
   async getRepository(): Promise<RepositoryMetadata> {
-    const res = await fetch(`https://api.github.com/repos/${this.owner}/${this.repo}`, {
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) throw new Error(`GitHub API error: ${res.status} ${res.statusText}`);
-    const data = await res.json();
+    const data = await this.requestJson(`https://api.github.com/repos/${this.owner}/${this.repo}`);
     return {
       name: 'AykenOS',
       fullName: 'kenanay/AykenOS',
       defaultBranch: data.default_branch || 'main',
       description: data.description || '',
     };
+  }
+
+  async getCommitHistory(limit = 20): Promise<RepositoryCommitSummary[]> {
+    const boundedLimit = Math.max(2, Math.min(limit, 100));
+    const data = await this.requestJson(`https://api.github.com/repos/${this.owner}/${this.repo}/commits?per_page=${boundedLimit}`);
+    return (data as any[]).map((item) => ({
+      sha: item.sha,
+      committedAt: item.commit?.committer?.date || item.commit?.author?.date || '',
+      message: String(item.commit?.message || '').split('\n')[0],
+    }));
   }
 
   async resolveRef(ref: string): Promise<ResolvedRepositoryRef> {
@@ -108,17 +148,8 @@ export class GitHubReadOnlyRepositorySource implements ReadOnlyRepositorySource 
       };
     }
     try {
-      const res = await fetch(`https://api.github.com/repos/${this.owner}/${this.repo}/commits/${ref}`, {
-        headers: this.getHeaders(),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        return {
-          requestedRef: ref,
-          resolvedCommitSha: data.sha,
-          refType: 'commit',
-        };
-      }
+      const data = await this.requestJson(`https://api.github.com/repos/${this.owner}/${this.repo}/commits/${encodeURIComponent(ref)}`);
+      return { requestedRef: ref, resolvedCommitSha: data.sha, refType: 'commit' };
     } catch (_e) {
       // Fallback
     }
@@ -132,11 +163,7 @@ export class GitHubReadOnlyRepositorySource implements ReadOnlyRepositorySource 
   }
 
   async getBranch(branchName = 'main'): Promise<{ name: string; headSha: string }> {
-    const res = await fetch(`https://api.github.com/repos/${this.owner}/${this.repo}/branches/${branchName}`, {
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) throw new Error(`GitHub API error: ${res.status} ${res.statusText}`);
-    const data = await res.json();
+    const data = await this.requestJson(`https://api.github.com/repos/${this.owner}/${this.repo}/branches/${encodeURIComponent(branchName)}`);
     return {
       name: branchName,
       headSha: data.commit.sha,
@@ -144,11 +171,7 @@ export class GitHubReadOnlyRepositorySource implements ReadOnlyRepositorySource 
   }
 
   async getTree(ref = 'main'): Promise<{ entries: TreeEntry[]; isTruncated: boolean }> {
-    const res = await fetch(`https://api.github.com/repos/${this.owner}/${this.repo}/git/trees/${ref}?recursive=1`, {
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) throw new Error(`GitHub API error: ${res.status} ${res.statusText}`);
-    const data = await res.json();
+    const data = await this.requestJson(`https://api.github.com/repos/${this.owner}/${this.repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`);
     const isTruncated = Boolean(data.truncated);
 
     const entries: TreeEntry[] = (data.tree || []).map((t: any) => ({
@@ -162,11 +185,8 @@ export class GitHubReadOnlyRepositorySource implements ReadOnlyRepositorySource 
   }
 
   async getFile(pathStr: string, ref = 'main'): Promise<FileContent> {
-    const res = await fetch(`https://api.github.com/repos/${this.owner}/${this.repo}/contents/${pathStr}?ref=${ref}`, {
-      headers: this.getHeaders(),
-    });
-    if (!res.ok) throw new Error(`GitHub API error: ${res.status} ${res.statusText}`);
-    const data = await res.json();
+    const encodedPath = pathStr.split('/').map(encodeURIComponent).join('/');
+    const data = await this.requestJson(`https://api.github.com/repos/${this.owner}/${this.repo}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`);
     const content = decodeBase64Utf8(data.content || '');
     return {
       path: pathStr,
@@ -252,6 +272,7 @@ export class OfflineFixtureRepositorySource implements ReadOnlyRepositorySource 
         { path: 'tools/verification/proof_verifier.py', type: 'file', sha: 'sha_verifier' },
         { path: '.github/workflows/ci-freeze.yml', type: 'file', sha: 'sha_wf_freeze' },
         { path: 'docs/roadmap/CURRENT_PHASE', type: 'file', sha: 'sha_phase' },
+        { path: 'docs/phase24-decision.md', type: 'file', sha: 'sha_phase_decision' },
       ],
       isTruncated: false,
     };

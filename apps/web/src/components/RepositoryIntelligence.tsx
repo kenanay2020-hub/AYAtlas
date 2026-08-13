@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Database, GitCommit, GitCompare, ShieldCheck, AlertTriangle, Lock, FileCode, CheckCircle2, RefreshCw, AlertCircle, Server } from 'lucide-react';
-import { OfflineFixtureRepositorySource, GitHubReadOnlyRepositorySource, LocalReadOnlyRepositorySource, ReadOnlyRepositorySource } from '@ayatlas/github-reader';
+import { Database, GitCommit, GitCompare, ShieldCheck, AlertTriangle, Lock, FileCode, CheckCircle2, AlertCircle, Server } from 'lucide-react';
+import { OfflineFixtureRepositorySource, GitHubReadOnlyRepositorySource, ReadOnlyRepositorySource } from '@ayatlas/github-reader';
 import { RepositoryIngestor, IngestedRepositorySnapshot } from '@ayatlas/repository-ingestor';
 import { ChangeIntelligenceEngine, GovernanceChangeReport } from '@ayatlas/change-intelligence';
 
@@ -9,8 +9,7 @@ interface RepositoryIntelligenceProps {
 }
 
 export const RepositoryIntelligence: React.FC<RepositoryIntelligenceProps> = ({ headSha }) => {
-  const [sourceMode, setSourceMode] = useState<'fixture' | 'github' | 'local'>('fixture');
-  const [localPath, setLocalPath] = useState<string>('/Users/asel/Documents/AYAtlas');
+  const [sourceMode, setSourceMode] = useState<'fixture' | 'github'>('fixture');
   const [targetCommitInput, setTargetCommitInput] = useState<string>('53166ef11223344556677889900aabbccddeeff');
 
   const [snapshot, setSnapshot] = useState<IngestedRepositorySnapshot | null>(null);
@@ -26,8 +25,6 @@ export const RepositoryIntelligence: React.FC<RepositoryIntelligenceProps> = ({ 
       let source: ReadOnlyRepositorySource;
       if (sourceMode === 'github') {
         source = new GitHubReadOnlyRepositorySource();
-      } else if (sourceMode === 'local') {
-        source = new LocalReadOnlyRepositorySource(localPath);
       } else {
         source = new OfflineFixtureRepositorySource(headSha);
       }
@@ -111,7 +108,7 @@ export const RepositoryIntelligence: React.FC<RepositoryIntelligenceProps> = ({ 
         {/* Source Mode Toggle */}
         <div className="flex items-center space-x-2 bg-slate-900 p-1.5 rounded-xl border border-slate-800 text-xs font-mono">
           <span className="text-slate-500 px-2">Adapter Mode:</span>
-          {(['fixture', 'local', 'github'] as const).map((mode) => (
+          {(['fixture', 'github'] as const).map((mode) => (
             <button
               key={mode}
               onClick={() => setSourceMode(mode)}
@@ -132,7 +129,7 @@ export const RepositoryIntelligence: React.FC<RepositoryIntelligenceProps> = ({ 
         <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs font-mono text-amber-300 flex items-center space-x-2">
           <AlertCircle className="h-4 w-4 text-amber-400 flex-shrink-0" />
           <span>
-            <strong>DEMO DATA — NOT LIVE REPOSITORY:</strong> Running in deterministic offline fixture mode. Switch adapter mode to <strong>LOCAL</strong> or <strong>GITHUB</strong> to ingest live trees.
+            <strong>DEMO DATA — NOT LIVE REPOSITORY:</strong> Running in deterministic offline fixture mode. Switch to <strong>GITHUB</strong> for live data. Local paths are intentionally CLI-only.
           </span>
         </div>
       )}
@@ -141,26 +138,6 @@ export const RepositoryIntelligence: React.FC<RepositoryIntelligenceProps> = ({ 
       {errorMessage && (
         <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl text-xs font-mono text-red-300">
           Error loading snapshot: {errorMessage}
-        </div>
-      )}
-
-      {/* Local Path Controls */}
-      {sourceMode === 'local' && (
-        <div className="glass-panel p-4 border-indigo-500/30 flex items-center space-x-4 text-xs font-mono">
-          <span className="text-slate-400">Local Directory:</span>
-          <input
-            type="text"
-            value={localPath}
-            onChange={(e) => setLocalPath(e.target.value)}
-            className="flex-1 bg-slate-950 px-3 py-1.5 rounded-lg border border-slate-800 text-cyan-300 focus:outline-none focus:border-cyan-500"
-          />
-          <button
-            onClick={loadRepositorySnapshot}
-            className="px-3 py-1.5 bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 rounded-lg hover:bg-indigo-500/30 flex items-center space-x-1.5"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Scan Local Tree</span>
-          </button>
         </div>
       )}
 

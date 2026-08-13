@@ -176,7 +176,7 @@ export const ConstitutionalTestRunner: React.FC = () => {
             <span>Interactive Vitest Unit Test & Invariant Simulator</span>
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Simulating live execution of 18 Vitest unit tests across 13 monorepo packages.
+            Demonstration view of the constitutional checks. Authoritative test counts come from the CI run, not this screen.
           </p>
         </div>
 

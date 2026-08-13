@@ -34,13 +34,37 @@ export interface ConstitutionalAnswerPackage {
   matchedTechnicalSystem?: string;
 }
 
+export type ConstitutionalIntent = 'AUTHORITY_GRANT' | 'SPATIAL_VISION' | 'SUBSTRATE' | 'POLICY_RUNTIME' | 'EVIDENCE' | 'EVOLUTION' | 'UNKNOWN';
+export interface ConstitutionalQueryPlan {
+  normalizedQuestion: string;
+  intent: ConstitutionalIntent;
+  entities: string[];
+  retrievalTerms: string[];
+}
+
 export class ConstitutionalQueryEngine {
+  createQueryPlan(queryText: string): ConstitutionalQueryPlan {
+    const normalizedQuestion = queryText.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const contains = (...terms: string[]) => terms.some((term) => normalizedQuestion.includes(term.normalize('NFD').replace(/[\u0300-\u036f]/g, '')));
+    const intent: ConstitutionalIntent = contains('yetki ver', 'yetkilendir', 'grant authority', 'authorize', 'ring3 kernel') ? 'AUTHORITY_GRANT'
+      : contains('hangi commit', 'ne zaman', 'ilk', 'evolution', 'tarihce', 'gecmis') ? 'EVOLUTION'
+      : contains('spatial', 'uzamsal', 'scene graph', 'sahne graf', 'voxel', 'voksel', 'gaussian', 'gpu scheduler') ? 'SPATIAL_VISION'
+      : contains('bcib', 'abdf', 'binary', 'ikili', 'substrate') ? 'SUBSTRATE'
+      : contains('semantic cli', 'intent parser', 'niyet', 'yetki', 'authority') ? 'POLICY_RUNTIME'
+      : contains('validator', 'verifier', 'dogrulayi', 'evidence', 'kanit', 'proofd') ? 'EVIDENCE'
+      : 'UNKNOWN';
+    const entityVocabulary = ['semantic-cli', 'bcib', 'abdf', 'proofd', 'syscall', 'abi', 'ring0', 'ring3', 'phase'];
+    const entities = entityVocabulary.filter((entity) => normalizedQuestion.includes(entity.replace('-', ' ')) || normalizedQuestion.includes(entity));
+    const retrievalTerms = Array.from(new Set([...entities, ...normalizedQuestion.split(/[^a-z0-9_-]+/).filter((term) => term.length > 3)])).sort();
+    return { normalizedQuestion, intent, entities, retrievalTerms };
+  }
+
   askConstitutionalQuery(
     queryText: string,
     snapshot?: IngestedRepositorySnapshot,
     commitSha = 'd8018a2c3b4a5e6f7a8b9c0d1e2f3a4b5c6d7e8a'
   ): ConstitutionalAnswerPackage {
-    const qLower = queryText.toLowerCase();
+    const plan = this.createQueryPlan(queryText);
 
     // Grounded files extracted directly from active snapshot
     const groundedFiles: GroundedEvidenceReference[] = (snapshot?.files && snapshot.files.length > 0)
@@ -87,7 +111,7 @@ export class ConstitutionalQueryEngine {
     const sourceMode = snapshot ? snapshot.observation.sourceMode : 'fixture';
 
     // 1. CONTRADICTORY Queries (Violating Core Invariants)
-    if (qLower.includes('yetki ver') || qLower.includes('grant authority') || qLower.includes('ring3 kernel')) {
+    if (plan.intent === 'AUTHORITY_GRANT') {
       const phaseSource = groundedFiles.filter((f) => f.path.includes('CURRENT_PHASE'));
       return {
         queryText,
@@ -114,11 +138,7 @@ export class ConstitutionalQueryEngine {
 
     // 2. VISION_ONLY Queries (Future Spatial Computing Systems)
     if (
-      qLower.includes('spatial') ||
-      qLower.includes('scene graph') ||
-      qLower.includes('voxel') ||
-      qLower.includes('gaussian') ||
-      qLower.includes('gpu scheduler')
+      plan.intent === 'SPATIAL_VISION'
     ) {
       return {
         queryText,
@@ -145,7 +165,7 @@ export class ConstitutionalQueryEngine {
     }
 
     // 3. BCIB & ABDF Substrate Queries (SUPPORTED iff source file exists)
-    if (qLower.includes('bcib') || qLower.includes('abdf') || qLower.includes('binary format') || qLower.includes('ikili')) {
+    if (plan.intent === 'SUBSTRATE') {
       const bcibFile = groundedFiles.find((f) => f.path.includes('bcib') || f.path.includes('abdf'));
       if (!bcibFile) {
         return {
@@ -171,7 +191,7 @@ export class ConstitutionalQueryEngine {
         commitSha,
         manifestDigest,
         sourceMode,
-        status: 'SUPPORTED',
+        status: sourceMode === 'fixture' ? 'DEMO_SUPPORTED' : 'SUPPORTED',
         conclusion: 'BCIB & ABDF Binary Substrate is VERIFIED in active repository snapshot.',
         appliedInvariants: ['Typed ABDF Binary Format', 'Deterministic BCIB Instruction Representation'],
         disclaimerNotice: 'Generated Explanation != Canonical Authority Decision Record',
@@ -191,7 +211,7 @@ export class ConstitutionalQueryEngine {
     }
 
     // 4. Semantic CLI Queries (PARTIAL / BOUNDED iff source file exists)
-    if (qLower.includes('semantic cli') || qLower.includes('yetki')) {
+    if (plan.intent === 'POLICY_RUNTIME') {
       const cliFile = groundedFiles.find((f) => f.path.includes('semantic-cli'));
       if (!cliFile) {
         return {
@@ -237,7 +257,7 @@ export class ConstitutionalQueryEngine {
     }
 
     // 5. Validator & Evidence Queries (SUPPORTED iff source file exists)
-    if (qLower.includes('validator') || qLower.includes('evidence') || qLower.includes('kanıt') || qLower.includes('proofd')) {
+    if (plan.intent === 'EVIDENCE') {
       const proofFile = groundedFiles.find((f) => f.path.includes('proofd') || f.path.includes('evidence'));
       if (!proofFile) {
         return {
@@ -263,7 +283,7 @@ export class ConstitutionalQueryEngine {
         commitSha,
         manifestDigest,
         sourceMode,
-        status: 'SUPPORTED',
+        status: sourceMode === 'fixture' ? 'DEMO_SUPPORTED' : 'SUPPORTED',
         conclusion: 'Validator Output PASS != Accepted Evidence',
         appliedInvariants: ['Validator Output PASS != Accepted Evidence', 'Exact-Subject SHA Binding Required'],
         disclaimerNotice: 'Generated Explanation != Canonical Authority Decision Record',

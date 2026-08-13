@@ -1,6 +1,8 @@
 import React from 'react';
 import { Activity, ShieldCheck, Database, CheckCircle2, AlertOctagon, Cpu, Lock, Layers } from 'lucide-react';
 import { useSnapshotContext } from '../context/SnapshotContext';
+import { DriftDetectionEngine } from '@ayatlas/drift-engine';
+import { ArchitectureHealthEngine } from '@ayatlas/health-engine';
 
 interface HealthDashboardProps {
   headSha: string;
@@ -12,37 +14,26 @@ export const HealthDashboard: React.FC<HealthDashboardProps> = ({ headSha, curre
 
   const fileCount = snapshot?.files.length || 0;
   const verificationState = snapshot?.verificationState || 'VERIFIED';
-  const isTruncated = verificationState === 'TRUNCATED';
   const isDemoMode = snapshot?.observation.isDemoData || false;
+  const driftReport = snapshot ? new DriftDetectionEngine().auditSnapshot(snapshot) : null;
+  const criticalDriftCount = driftReport?.driftItems.filter((item) => item.severity === 'CRITICAL').length || 0;
+  const hasAbiFiles = snapshot?.files.some((file) => file.path.startsWith('shared/abi/')) || false;
+  const hasPhasePointer = snapshot?.files.some((file) => file.path === 'docs/roadmap/CURRENT_PHASE') || false;
 
-  // Formal Weighted Health Score Calculation
-  // Completeness (25%), Provenance (20%), Authority (20%), Evidence (15%), ABI (10%), Drift (10%)
-  let completenessScore = Math.min(25, Math.round((fileCount / Math.max(fileCount, 14)) * 25));
-  let provenanceScore = verificationState === 'VERIFIED' ? 20 : isDemoMode ? 18 : 12;
-  let authorityScore = 20;
-  let evidenceScore = 15;
-  let abiScore = 10;
-  let driftScore = 10;
-
-  let calculatedScore = completenessScore + provenanceScore + authorityScore + evidenceScore + abiScore + driftScore;
-
-  // Hard Guards
-  if (isTruncated) {
-    calculatedScore = Math.min(calculatedScore, 70);
-  } else if (verificationState === 'UNVERSIONED_LOCAL') {
-    calculatedScore = Math.min(calculatedScore, 85);
-  }
-
-  const scoreLabel = calculatedScore >= 90 ? 'EXCELLENT' : calculatedScore >= 75 ? 'GOOD' : 'NEEDS ATTENTION';
+  const health = snapshot && driftReport
+    ? new ArchitectureHealthEngine().calculate({ snapshot, driftReport })
+    : null;
+  const calculatedScore = health?.total || 0;
+  const scoreLabel = health?.label || 'CRITICAL';
   const scoreColor = calculatedScore >= 90 ? 'text-emerald-400 border-emerald-500/30 font-bold' : calculatedScore >= 75 ? 'text-amber-400 border-amber-500/30' : 'text-rose-400 border-rose-500/30';
 
   const metrics = [
     { label: 'Current Active Phase', value: `Phase-${currentPhase}`, status: 'ACTIVE', color: 'text-cyan-400', icon: Cpu },
     { label: 'Repository Ingestion Status', value: `${fileCount} Files (${verificationState})`, status: verificationState === 'VERIFIED' ? 'PASS' : verificationState, color: 'text-emerald-400', icon: Database },
-    { label: 'Authority Boundary Integrity', value: 'Ring0 / Ring3 Bounded', status: 'PASS', color: 'text-emerald-400', icon: ShieldCheck },
-    { label: 'Evidence Binding Ratio', value: `Exact SHA ${headSha.slice(0, 8)}`, status: 'PASS', color: 'text-indigo-400', icon: Lock },
-    { label: 'Syscall ABI Status', value: 'FROZEN (100% Intact)', status: 'FROZEN', color: 'text-emerald-400', icon: CheckCircle2 },
-    { label: 'Critical Drift Violations', value: '0 Critical Violations', status: 'CLEAN', color: 'text-emerald-400', icon: AlertOctagon },
+    { label: 'Authority Boundary Integrity', value: hasPhasePointer ? 'Phase pointer observed' : 'No phase pointer', status: hasPhasePointer ? 'OBSERVED' : 'UNKNOWN', color: hasPhasePointer ? 'text-emerald-400' : 'text-amber-400', icon: ShieldCheck },
+    { label: 'Evidence Binding', value: snapshot?.identity.manifestDigest ? `Manifest ${snapshot.identity.manifestDigest.slice(0, 12)}` : 'Unavailable', status: isDemoMode ? 'DEMO' : 'OBSERVED', color: 'text-indigo-400', icon: Lock },
+    { label: 'Syscall ABI Status', value: hasAbiFiles ? 'ABI files observed' : 'No ABI files', status: criticalDriftCount ? 'VIOLATION' : hasAbiFiles ? 'NO NAMED VIOLATION' : 'UNKNOWN', color: criticalDriftCount ? 'text-rose-400' : 'text-emerald-400', icon: CheckCircle2 },
+    { label: 'Critical Drift Violations', value: `${criticalDriftCount} Critical Violations`, status: criticalDriftCount ? 'REVIEW' : 'CLEAN', color: criticalDriftCount ? 'text-rose-400' : 'text-emerald-400', icon: AlertOctagon },
   ];
 
   return (
