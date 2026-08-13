@@ -1,13 +1,15 @@
 {
   "name": "ayatlas-monorepo",
   "version": "0.1.0",
+  "type": "module",
   "private": true,
   "packageManager": "npm@10.8.2",
   "scripts": {
     "dev": "npm --workspace=@ayatlas/web run dev",
     "build:all": "turbo build",
     "test": "vitest run",
-    "verify": "npx tsx ./packages/ci-verifier/src/cli.ts",
+    "test:e2e": "playwright test",
+    "verify": "tsx ./packages/ci-verifier/src/cli.ts",
     "typecheck": "turbo typecheck",
     "clean": "rimraf node_modules packages/*/dist packages/*/.turbo apps/*/.turbo apps/web/dist"
   },
@@ -16,9 +18,11 @@
     "apps/*"
   ],
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "rimraf": "^5.0.7",
+    "tsx": "^4.23.12",
     "turbo": "^2.10.8",
     "typescript": "^5.4.5",
-    "vitest": "^1.6.0"
+    "vitest": "^4.1.10"
   }
 }

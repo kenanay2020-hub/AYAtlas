@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { OfflineFixtureRepositorySource, GitHubReadOnlyRepositorySource, LocalReadOnlyRepositorySource, ReadOnlyRepositorySource } from '@ayatlas/github-reader';
+import { OfflineFixtureRepositorySource, GitHubReadOnlyRepositorySource, ReadOnlyRepositorySource } from '@ayatlas/github-reader';
 import { RepositoryIngestor, IngestedRepositorySnapshot } from '@ayatlas/repository-ingestor';
 import { GovernanceKnowledgeGraphEngine } from '@ayatlas/graph-engine';
 import { parsePhasePointer } from '@ayatlas/authority-resolver';
@@ -93,7 +93,7 @@ export const SnapshotProvider: React.FC<{ children: ReactNode }> = ({ children }
       if (sourceMode === 'github') {
         source = new GitHubReadOnlyRepositorySource();
       } else if (sourceMode === 'local') {
-        source = new LocalReadOnlyRepositorySource(localPath);
+        throw new Error('Local repository access is available through the Node CLI only. Browsers cannot safely read arbitrary local paths; use GitHub mode or fixture mode.');
       } else {
         source = new OfflineFixtureRepositorySource(headSha);
       }

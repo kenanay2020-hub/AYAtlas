@@ -10,7 +10,16 @@ export class LocalReadOnlyRepositorySource implements ReadOnlyRepositorySource {
   private localRootPath: string;
 
   constructor(localRootPath: string) {
-    this.localRootPath = localRootPath;
+    this.localRootPath = path.resolve(localRootPath);
+  }
+
+  private resolveSafePath(relativePath: string): string {
+    const resolved = path.resolve(this.localRootPath, relativePath);
+    const prefix = this.localRootPath.endsWith(path.sep) ? this.localRootPath : `${this.localRootPath}${path.sep}`;
+    if (resolved !== this.localRootPath && !resolved.startsWith(prefix)) {
+      throw new Error(`Path escapes the configured repository root: ${relativePath}`);
+    }
+    return resolved;
   }
 
   isDemoMode(): boolean {
@@ -104,7 +113,7 @@ export class LocalReadOnlyRepositorySource implements ReadOnlyRepositorySource {
   }
 
   async getFile(pathStr: string, _ref = 'main'): Promise<FileContent> {
-    const fullPath = path.join(this.localRootPath, pathStr);
+    const fullPath = this.resolveSafePath(pathStr);
     const content = await fs.promises.readFile(fullPath, 'utf-8');
     return {
       path: pathStr,

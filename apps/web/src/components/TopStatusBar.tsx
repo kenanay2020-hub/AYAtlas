@@ -1,5 +1,5 @@
 import React from 'react';
-import { ShieldCheck, GitCommit, Layers, RefreshCw, Terminal, Globe, HardDrive, User, Search } from 'lucide-react';
+import { ShieldCheck, GitCommit, Layers, RefreshCw, Terminal, Globe, User, Search } from 'lucide-react';
 import { useSnapshotContext } from '../context/SnapshotContext';
 
 interface TopStatusBarProps {
@@ -66,16 +66,6 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({ onToggleSidebar, onO
           </button>
 
           <button
-            onClick={() => setSourceMode('local')}
-            className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center space-x-1 transition-colors ${
-              sourceMode === 'local' ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/40' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <HardDrive className="h-3 w-3" />
-            <span>LOCAL</span>
-          </button>
-
-          <button
             onClick={() => setSourceMode('github')}
             className={`px-2.5 py-1 rounded text-[11px] font-semibold flex items-center space-x-1 transition-colors ${
               sourceMode === 'github' ? 'bg-purple-500/20 text-purple-300 border border-purple-500/40' : 'text-slate-400 hover:text-slate-200'
@@ -95,6 +85,13 @@ export const TopStatusBar: React.FC<TopStatusBarProps> = ({ onToggleSidebar, onO
 
       {/* Right Controls */}
       <div className="flex items-center space-x-3">
+        <span className={`px-2.5 py-1 rounded border font-bold ${
+          sourceMode === 'fixture'
+            ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+            : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+        }`} title={snapshot?.observation.capturedAt ? `Observed ${snapshot.observation.capturedAt}` : undefined}>
+          {sourceMode === 'fixture' ? 'DEMO DATA' : 'LIVE GITHUB'}
+        </span>
         <div className="hidden md:flex items-center space-x-1.5 bg-slate-950 px-3 py-1 rounded-lg border border-slate-800">
           <GitCommit className="h-3.5 w-3.5 text-indigo-400" />
           <span className="text-slate-400">SHA:</span>

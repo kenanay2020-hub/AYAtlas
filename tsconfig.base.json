@@ -26,7 +26,9 @@
       "@ayatlas/change-intelligence": ["packages/change-intelligence/src/index.ts"],
       "@ayatlas/query-engine": ["packages/query-engine/src/index.ts"],
       "@ayatlas/drift-engine": ["packages/drift-engine/src/index.ts"],
-      "@ayatlas/ci-verifier": ["packages/ci-verifier/src/index.ts"]
+      "@ayatlas/ci-verifier": ["packages/ci-verifier/src/index.ts"],
+      "@ayatlas/architecture-evolution": ["packages/architecture-evolution/src/index.ts"],
+      "@ayatlas/health-engine": ["packages/health-engine/src/index.ts"]
     }
   }
 }

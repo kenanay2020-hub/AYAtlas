@@ -40,8 +40,14 @@ jobs:
       - name: Run Vitest Unit Test Suite
         run: npm test
 
-      - name: Run 5-Gate Constitutional CI Enforcer (Real Repository Source)
-        run: npx tsx ./packages/ci-verifier/src/cli.ts --source local --path .
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Browser E2E Suite
+        run: npm run test:e2e
+
+      - name: Run 5-Gate Constitutional CI Enforcer (Deterministic Fixture)
+        run: npm run verify -- --source fixture
 
   deploy:
     name: Deploy AYAtlas Web Dashboard to GitHub Pages

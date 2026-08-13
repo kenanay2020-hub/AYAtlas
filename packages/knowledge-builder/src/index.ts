@@ -6,6 +6,7 @@ import {
 } from '@ayatlas/snapshot-model';
 import type { KnowledgeNode, KnowledgeEdge, KnowledgeGraph, KnowledgeAssertion } from '@ayatlas/knowledge-model';
 import { parsePhasePointer } from '@ayatlas/authority-resolver';
+import { analyzeSourceFile } from '@ayatlas/repository-parser';
 import { FileClassifier } from './repository-classifier.js';
 
 export * from './repository-classifier.js';
@@ -70,18 +71,20 @@ export class KnowledgePipelineEngine {
       return this.classifier.isRelevantForKnowledge(category);
     });
 
-    for (const item of relevantEntries) {
-      try {
-        const fileContent = await this.source.getFile(item.path, ref);
-        rawFiles.push({
-          path: item.path,
-          content: fileContent.content,
-          sha: fileContent.sha,
-        });
-      } catch (_e) {
-        // Skip unreadable files safely
-      }
+    const concurrency = 8;
+    for (let offset = 0; offset < relevantEntries.length; offset += concurrency) {
+      const batch = relevantEntries.slice(offset, offset + concurrency);
+      const results = await Promise.all(batch.map(async (item) => {
+        try {
+          const fileContent = await this.source.getFile(item.path, commitSha);
+          return { path: item.path, content: fileContent.content, sha: fileContent.sha };
+        } catch (_e) {
+          return null;
+        }
+      }));
+      rawFiles.push(...results.filter((file): file is NonNullable<typeof file> => file !== null));
     }
+    rawFiles.sort((a, b) => a.path.localeCompare(b.path));
 
     const s1Payload: Stage1Payload = { rawFiles };
     const s1Envelope = createArtifactEnvelope(s1Payload, {
@@ -140,58 +143,79 @@ export class KnowledgePipelineEngine {
       generatedAt: '2026-08-06T20:00:00Z',
     });
 
-    // Stage 3: Dynamic Entity & Relation Extraction
-    const entities: KnowledgeNode[] = [
-      {
-        id: 'kernel-core',
-        label: 'Kernel Core Subsystem',
-        entityType: 'COMPONENT',
-        category: 'ring0',
-        description: 'Ring0 mechanism kernel executing hardware abstraction.',
+    // Stage 3: repository-derived entities and relations. No component is marked
+    // implemented unless a source path exists in the locked snapshot.
+    const categoryFor = (path: string): KnowledgeNode['category'] => {
+      if (path.startsWith('kernel/')) return 'ring0';
+      if (path.startsWith('shared/abi')) return 'abi';
+      if (path.startsWith('userspace/')) return 'ring3';
+      if (path.startsWith('proofd/') || path.includes('verification')) return 'verification';
+      if (path.startsWith('.github/')) return 'ci';
+      if (path.startsWith('docs/')) return 'governance';
+      if (path.includes('abdf') || path.includes('bcib')) return 'substrate';
+      return 'tooling';
+    };
+    const nodeId = (value: string) => value.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+    const sourceFor = (path: string) => ({
+      sourceType: (path.startsWith('docs/') ? 'CANONICAL_DOCUMENT' : 'SOURCE_CODE') as 'CANONICAL_DOCUMENT' | 'SOURCE_CODE',
+      repository: repoName,
+      ref,
+      headSha: commitSha,
+      path,
+    });
+    const entities: KnowledgeNode[] = rawFiles.map((file) => {
+      const category = categoryFor(file.path);
+      return {
+        id: `file-${nodeId(file.path)}`,
+        label: file.path.split('/').pop() || file.path,
+        entityType: file.path.startsWith('docs/') ? 'DOCUMENT' : 'SOURCE_FILE',
+        category,
+        description: `Observed repository file at ${file.path}.`,
         status: {
-          implementation: 'IMPLEMENTED',
-          authority: 'ACTIVE_AUTHORITY',
-          evidence: 'GOVERNANCE_REVIEWED',
+          implementation: file.path.startsWith('docs/') ? 'ABSENT' : 'IMPLEMENTED',
+          authority: category === 'abi' ? 'FROZEN' : category === 'ring0' ? 'ACTIVE_AUTHORITY' : category === 'ring3' ? 'BOUNDED_AUTHORITY' : 'NO_AUTHORITY',
+          evidence: 'OBSERVED_ARTIFACT',
         },
-        sources: rawFiles.filter(f => f.path.startsWith('kernel/')).slice(0, 3).map(f => ({
-          sourceType: 'CANONICAL_DOCUMENT' as const,
-          repository: repoName,
-          ref,
-          headSha: commitSha,
-          path: f.path,
-        })),
-      },
-      {
-        id: 'syscall-abi',
-        label: 'Syscall ABI Boundary',
-        entityType: 'SYSCALL',
-        category: 'abi',
-        description: 'Frozen ABI boundary contract between Ring0 and Ring3.',
-        status: {
-          implementation: 'IMPLEMENTED',
-          authority: 'FROZEN',
-          evidence: 'GOVERNANCE_REVIEWED',
-        },
-        sources: rawFiles.filter(f => f.path.includes('abi')).slice(0, 3).map(f => ({
-          sourceType: 'CANONICAL_DOCUMENT' as const,
-          repository: repoName,
-          ref,
-          headSha: commitSha,
-          path: f.path,
-        })),
-      },
-    ];
+        sources: [sourceFor(file.path)],
+        metadata: { contentSha: file.sha },
+      };
+    });
+    const subsystemNodes: KnowledgeNode[] = discoveredSubsystems.map((subsystem) => ({
+      id: `subsystem-${nodeId(subsystem.name)}`,
+      label: subsystem.name,
+      entityType: 'COMPONENT',
+      category: categoryFor(subsystem.path),
+      description: `Repository-derived subsystem containing ${rawFiles.filter((f) => f.path.startsWith(subsystem.path)).length} analyzed files.`,
+      status: { implementation: 'IMPLEMENTED', authority: 'NO_AUTHORITY', evidence: 'OBSERVED_ARTIFACT' },
+      sources: rawFiles.filter((f) => f.path.startsWith(subsystem.path)).slice(0, 3).map((f) => sourceFor(f.path)),
+    }));
+    entities.unshift(...subsystemNodes);
 
-    const relations: KnowledgeEdge[] = [
-      {
-        id: 'rel-1',
-        sourceId: 'semantic-cli',
-        targetId: 'syscall-abi',
-        relation: 'SUBMITS_TO',
-        confidence: 'EXACT',
-        sources: [],
-      },
-    ];
+    const relations: KnowledgeEdge[] = rawFiles.map((file) => ({
+      id: `contains-${nodeId(file.path)}`,
+      sourceId: `subsystem-${nodeId(file.path.split('/')[0])}`,
+      targetId: `file-${nodeId(file.path)}`,
+      relation: 'CONTAINS',
+      confidence: 'EXACT',
+      sources: [sourceFor(file.path)],
+    }));
+
+    const fileByBasename = new Map(rawFiles.map((file) => [file.path.split('/').pop()?.replace(/\.[^.]+$/, ''), file]));
+    for (const file of rawFiles) {
+      const analysis = analyzeSourceFile(file.path, file.content);
+      for (const dependency of analysis.dependencies) {
+        const target = Array.from(fileByBasename.entries()).find(([name]) => name && dependency.specifier.includes(name))?.[1];
+        if (!target || target.path === file.path) continue;
+        relations.push({
+          id: `depends-${nodeId(file.path)}-${nodeId(target.path)}`,
+          sourceId: `file-${nodeId(file.path)}`,
+          targetId: `file-${nodeId(target.path)}`,
+          relation: 'DEPENDS_ON',
+          confidence: 'SUPPORTED',
+          sources: [sourceFor(file.path)],
+        });
+      }
+    }
 
     const s3Payload: Stage3Payload = { entities, relations };
     const s3Envelope = createArtifactEnvelope(s3Payload, {
@@ -204,13 +228,20 @@ export class KnowledgePipelineEngine {
     });
 
     // Stage 4: Architecture Modeling
+    const layerDefinitions = [
+      { name: 'Ring0 Kernel', category: 'ring0', description: 'Kernel mechanism files observed in the snapshot.' },
+      { name: 'Syscall Boundary', category: 'abi', description: 'Shared ABI files observed in the snapshot.' },
+      { name: 'Ring3 Policy', category: 'ring3', description: 'Userspace policy files observed in the snapshot.' },
+      { name: 'Data Substrate', category: 'substrate', description: 'Typed substrate files observed in the snapshot.' },
+      { name: 'Verification', category: 'verification', description: 'Evidence and verification files observed in the snapshot.' },
+      { name: 'Governance', category: 'governance', description: 'Canonical governance documents observed in the snapshot.' },
+    ] as const;
     const s4Payload: Stage4Payload = {
-      layers: [
-        { name: 'User Intent', description: 'CLI tools and policy specs', components: ['semantic-cli'] },
-        { name: 'Substrate', description: 'BCIB & ABDF binary execution substrate', components: ['bcib', 'abdf'] },
-        { name: 'Syscall Boundary', description: 'Frozen syscall ABI', components: ['shared/abi'] },
-        { name: 'Ring0 Kernel', description: 'Mechanism kernel layer', components: ['kernel/'] },
-      ],
+      layers: layerDefinitions.map((layer) => ({
+        name: layer.name,
+        description: layer.description,
+        components: entities.filter((node) => node.entityType === 'SOURCE_FILE' && node.category === layer.category).map((node) => node.id),
+      })).filter((layer) => layer.components.length > 0),
     };
     const s4Envelope = createArtifactEnvelope(s4Payload, {
       sourceHeadSha: commitSha,
@@ -222,17 +253,16 @@ export class KnowledgePipelineEngine {
     });
 
     // Stage 5: Knowledge Graph Assembly
-    const assertions: KnowledgeAssertion[] = [
-      {
-        id: 'assert-1',
-        subjectId: 'kernel-core',
-        predicate: 'GOVERNED_BY',
-        objectId: `phase-${currentPhase}`,
-        kind: 'CANONICAL_STATUS',
-        confidence: 'EXACT',
-        supportingSources: [],
-      },
-    ];
+    const phasePointer = rawFiles.find((file) => file.path === 'docs/roadmap/CURRENT_PHASE');
+    const assertions: KnowledgeAssertion[] = phasePointer ? [{
+      id: `assert-phase-${currentPhase}`,
+      subjectId: `file-${nodeId(phasePointer.path)}`,
+      predicate: 'DECLARES_CURRENT_PHASE',
+      literalValue: currentPhase,
+      kind: 'CANONICAL_STATUS',
+      confidence: 'EXACT',
+      supportingSources: [sourceFor(phasePointer.path)],
+    }] : [];
 
     const graph: KnowledgeGraph = {
       nodes: entities,

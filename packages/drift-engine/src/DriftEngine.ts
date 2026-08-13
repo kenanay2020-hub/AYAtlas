@@ -103,4 +103,42 @@ export class DriftDetectionEngine {
       totalDriftCount: driftItems.length,
     };
   }
+
+  auditTransition(
+    baseSnapshot: IngestedRepositorySnapshot,
+    targetSnapshot: IngestedRepositorySnapshot,
+    ratifiedPaths: ReadonlySet<string> = new Set()
+  ): DriftAuditReport {
+    const report = this.auditSnapshot(targetSnapshot);
+    const baseFiles = new Map(baseSnapshot.files.map((file) => [file.path, file]));
+    for (const targetFile of targetSnapshot.files) {
+      if (!targetFile.path.startsWith('shared/abi/')) continue;
+      const baseFile = baseFiles.get(targetFile.path);
+      if (baseFile?.contentDigest === targetFile.contentDigest || ratifiedPaths.has(targetFile.path)) continue;
+      report.driftItems.push({
+        id: `drift-abi-content-${targetFile.path}`,
+        category: 'CRITICAL_ABI_FREEZE_VIOLATION',
+        severity: 'CRITICAL',
+        title: baseFile ? 'Frozen ABI Content Modified' : 'Frozen ABI Surface Expanded',
+        affectedPath: targetFile.path,
+        description: `The locked ABI digest changed without a ratified decision binding for ${targetFile.path}.`,
+        remediationRecommendation: 'Provide a ratified decision bound to this exact path and target commit, or revert the ABI change.',
+      });
+    }
+    for (const baseFile of baseSnapshot.files) {
+      if (!baseFile.path.startsWith('shared/abi/') || targetSnapshot.files.some((file) => file.path === baseFile.path) || ratifiedPaths.has(baseFile.path)) continue;
+      report.driftItems.push({
+        id: `drift-abi-deleted-${baseFile.path}`,
+        category: 'CRITICAL_ABI_FREEZE_VIOLATION',
+        severity: 'CRITICAL',
+        title: 'Frozen ABI File Deleted',
+        affectedPath: baseFile.path,
+        description: `A locked ABI file was deleted without a ratified decision binding.`,
+        remediationRecommendation: 'Restore the ABI file or provide an exact-subject ratified decision.',
+      });
+    }
+    report.totalDriftCount = report.driftItems.length;
+    report.hasCriticalViolations = report.driftItems.some((item) => item.severity === 'CRITICAL');
+    return report;
+  }
 }

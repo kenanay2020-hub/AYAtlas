@@ -28,6 +28,13 @@ export const ConstitutionalQueryExplorer: React.FC<{ headSha: string }> = ({ hea
 
   const getStatusBadge = (status: string) => {
     switch (status) {
+      case 'DEMO_SUPPORTED':
+        return (
+          <span className="flex items-center space-x-1 px-3 py-1 rounded-lg text-xs font-mono font-bold bg-amber-500/10 text-amber-300 border border-amber-500/30">
+            <CheckCircle2 className="h-3.5 w-3.5" />
+            <span>DEMO_SUPPORTED</span>
+          </span>
+        );
       case 'SUPPORTED':
         return (
           <span className="flex items-center space-x-1 px-3 py-1 rounded-lg text-xs font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">

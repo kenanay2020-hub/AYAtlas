@@ -47,9 +47,10 @@ export class CIVerifier {
     // Gate 1: Read-Only Safety Verification (Inspect adapter methods for zero mutations)
     const adapterPrototype = Object.getPrototypeOf(repoSource);
     const methodNames = Object.getOwnPropertyNames(adapterPrototype);
-    const mutationKeywords = ['write', 'delete', 'update', 'post', 'put', 'push', 'remove', 'unlink', 'create'];
+    const mutationKeywords = ['write', 'delete', 'update', 'post', 'put', 'push', 'remove', 'unlink', 'create', 'patch', 'dispatch'];
+    const allowedMethods = new Set(['constructor', 'getRepository', 'getBranch', 'resolveRef', 'getTree', 'getFile', 'getSnapshot', 'isDemoMode', 'getHeaders', 'requestJson']);
     const mutationMethods = methodNames.filter(method =>
-      mutationKeywords.some(keyword => method.toLowerCase().includes(keyword))
+      mutationKeywords.some(keyword => method.toLowerCase().includes(keyword)) || !allowedMethods.has(method)
     );
     const gate1Passed = mutationMethods.length === 0;
 
@@ -64,13 +65,18 @@ export class CIVerifier {
 
     // Gate 2: 5-Stage Pipeline Determinism Verification
     const pipeline = new KnowledgePipelineEngine(repoSource);
-    const pipelineRes = await pipeline.runFullPipeline();
-    const digestValid = Boolean(pipelineRes.s5.metadata.payloadDigest);
+    const pipelineRes = await pipeline.runFullPipeline(commitSha);
+    const repeatedPipelineRes = await new KnowledgePipelineEngine(repoSource).runFullPipeline(commitSha);
+    const firstDigest = pipelineRes.s5.metadata.payloadDigest;
+    const secondDigest = repeatedPipelineRes.s5.metadata.payloadDigest;
+    const digestValid = Boolean(firstDigest) && firstDigest === secondDigest;
     gates.push({
       gateNumber: 2,
       gateName: '5-Stage Knowledge Pipeline Verification',
       passed: digestValid,
-      summary: `5-Stage payload SHA-256 digest generated: ${pipelineRes.s5.metadata.payloadDigest.slice(0, 16)}...`,
+      summary: digestValid
+        ? `Two independent runs produced the same SHA-256 digest: ${firstDigest.slice(0, 16)}...`
+        : `NON-DETERMINISTIC PIPELINE: ${firstDigest.slice(0, 12)} != ${secondDigest.slice(0, 12)}`,
     });
 
     // Gate 3: Contradiction & Drift Engine Audit
@@ -111,7 +117,8 @@ export class CIVerifier {
       confidence: 1.0,
     });
 
-    const provValid = provEngine.isProvenanceValid('assert-ci-current-phase', currentPhaseDigest);
+    const provValid = provEngine.isProvenanceValid('assert-ci-current-phase', currentPhaseDigest)
+      && !provEngine.isProvenanceValid('assert-ci-current-phase', sha256Pure(`${currentPhaseDigest}:mutated`));
     gates.push({
       gateNumber: 4,
       gateName: 'Provenance & Assertion Validity Audit',
@@ -131,9 +138,13 @@ export class CIVerifier {
     if (detectedPhase !== null) {
       // Check if phase catalog record or decision docs exist for detected Phase-N
       const phaseRecord = AYKENOS_PHASE_CATALOG.find((p) => p.phase === detectedPhase);
-      const docsExist = snapshot.files.some((f) => f.path.includes(`phase${detectedPhase}`));
+      const docsExist = snapshot.files.some((f) => {
+        const normalized = f.path.toLowerCase();
+        return normalized.startsWith('docs/')
+          && (normalized.includes(`phase${detectedPhase}-decision`) || normalized.includes(`phase-${detectedPhase}-decision`));
+      });
 
-      if (phaseRecord || docsExist) {
+      if (phaseRecord && docsExist) {
         gate5Passed = true;
         gate5Summary = `Phase-${detectedPhase} ratified and active; canonical decision docs confirmed in snapshot.`;
       } else {

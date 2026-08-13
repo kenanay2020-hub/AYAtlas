@@ -1,4 +1,5 @@
 import jsYaml from 'js-yaml';
+export * from './source-analysis.js';
 
 export interface ParsedMarkdown {
   frontmatter: Record<string, unknown>;

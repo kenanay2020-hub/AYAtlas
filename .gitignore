@@ -6,6 +6,13 @@ apps/*/dist
 packages/*/.turbo
 apps/*/.turbo
 *.log
+test-results
+playwright-report
+blob-report
+**/src/*.js
+**/src/*.js.map
+**/src/*.d.ts
+**/src/*.d.ts.map
 .DS_Store
 AYAtlas-source.zip
 data/generated/*
